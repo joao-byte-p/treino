@@ -20,6 +20,19 @@ const SACO_PISCINA = ['Fato de banho', 'Touca e óculos', 'Toalha e chinelos'];
 
 const kgTxt = kgs => kgs.length === 1 ? `${kgs[0]} kg` : `${kgs.slice(0, -1).join(', ')} e ${kgs[kgs.length - 1]} kg`;
 
+// O material de um exercício só, dado o tipo de bloco onde está. É daqui que sai
+// a lista da sessão e, durante o treino, o "já podes arrumar".
+export function itensDoExercicio(ex, kind) {
+  if (!ex) return [];
+  if (ex.chain === 'swim') return SACO_PISCINA.map(nome => ({ id: nome, nome, icon: 'saco' }));
+  // No aquecimento e nos alongamentos a cadeira é só um apoio, e serve qualquer
+  // um (um degrau, um banco de jardim, a parede). Só conta se o treino a pedir.
+  const soApoio = ['warmup', 'cooldown', 'mobility'].includes(kind);
+  return [...ex.equipment, EXTRA_POR_EXERCICIO[ex.id]]
+    .filter(c => ITENS[c] && !(soApoio && c === 'chair'))
+    .map(c => ({ id: c, ...ITENS[c] }));
+}
+
 export function materialDaSessao(session) {
   const vistos = new Map();
   const pesos = [];
@@ -28,15 +41,7 @@ export function materialDaSessao(session) {
     for (const it of b.items || []) {
       const ex = it.ex;
       if (!ex) continue;
-      if (ex.chain === 'swim') {
-        for (const nome of SACO_PISCINA) if (!vistos.has(nome)) vistos.set(nome, { id: nome, nome, icon: 'saco' });
-        continue;
-      }
-      // No aquecimento e nos alongamentos a cadeira é só um apoio, e serve qualquer
-      // um (um degrau, um banco de jardim, a parede). Só conta se o treino a pedir.
-      const soApoio = ['warmup', 'cooldown', 'mobility'].includes(b.kind);
-      const codigos = [...ex.equipment, EXTRA_POR_EXERCICIO[ex.id]].filter(c => ITENS[c] && !(soApoio && c === 'chair'));
-      for (const c of codigos) if (!vistos.has(c)) vistos.set(c, { id: c, ...ITENS[c] });
+      for (const m of itensDoExercicio(ex, b.kind)) if (!vistos.has(m.id)) vistos.set(m.id, m);
       const kg = it.load?.kg;
       if (ex.equipment.includes('dumbbells') && kg) {
         if (primeiroPeso == null) primeiroPeso = kg;

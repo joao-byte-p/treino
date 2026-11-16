@@ -6,7 +6,7 @@ import { BY_ID } from '../data/exercises.js';
 import { countdown, beep, unlockAudio, keepAwake, fmt, fmtLong } from '../timer.js';
 import { timerRing, setRing } from './components.js';
 import { esc, illustration, ytUrl, toast, prescription, ligarMmss, lerMmss, camposMmss, icone } from './components.js';
-import { materialDaSessao } from '../engine/material.js';
+import { materialDaSessao, itensDoExercicio } from '../engine/material.js';
 import { contasDaSemana, oQueFechou } from '../engine/fecho.js';
 import { montarFecho } from './fecho.js';
 import { hasPose, mountFigure } from './figure.js';
@@ -79,6 +79,94 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
   const session = applyAlt(sessionFor(state, new Date(dateISO)), altIndex);
 
   const steps = buildSteps(session);
+
+  // ---- o que vem a seguir, e quando arrumar ----
+  // Ele treina numa divisão à parte: ver o que falta serve para ir arrumando nos
+  // descansos. O tipo de bloco decide o material (a cadeira dos alongamentos não conta).
+  const kindDe = Object.fromEntries(session.blocks.map(b => [b.title, b.kind]));
+  const blocoDe = st => st.block ?? st.label;
+  const materialDe = st => (st?.type === 'work' ? itensDoExercicio(st.ex, kindDe[blocoDe(st)]) : []);
+  const ultimoUso = new Map(); // material -> último passo de trabalho que o usa
+  steps.forEach((st, k) => { for (const m of materialDe(st)) ultimoUso.set(m.id, { k, m }); });
+
+  // material cujo último uso foi no exercício que acabou agora
+  function paraArrumar(k) {
+    let j = k - 1;
+    while (j >= 0 && steps[j].type !== 'work') j--;
+    return j < 0 ? [] : [...ultimoUso.values()].filter(u => u.k === j).map(u => u.m);
+  }
+
+  // os próximos dois exercícios diferentes, sem repetir o atual nem o da pausa
+  function proximos(k) {
+    const atual = steps[k];
+    const fora = new Set([atual.ex?.id, atual.type === 'rest' ? atual.next?.id : null].filter(Boolean));
+    const lista = [];
+    for (let j = k + 1; j < steps.length && lista.length < 2; j++) {
+      const st = steps[j];
+      if (st.type !== 'work' || fora.has(st.ex.id) || lista.some(x => x.ex.id === st.ex.id)) continue;
+      lista.push(st);
+    }
+    return lista;
+  }
+
+  function rodape(k) {
+    const st = steps[k];
+    const arrumar = paraArrumar(k);
+    const lista = proximos(k);
+    const temAgora = new Set(materialDe(st).map(m => m.id));
+    const nome = p => {
+      // ícone só quando esse exercício pede material que o atual não usa
+      const novo = materialDe(p).filter(m => !temAgora.has(m.id));
+      return `<span class="seg-ex">${novo.map(m => icone(m.icon)).join('')}${esc(p.ex.name)}</span>`;
+    };
+    return `${arrumar.length ? `<p class="srun-arrumar">${icone('check')}<span>Já podes arrumar: <strong>${esc(arrumar.map(m => m.nome.toLowerCase()).join(', '))}</strong></span></p>` : ''}
+      <button type="button" class="srun-seguir" data-lista aria-label="Ver o treino todo">
+        <span class="seg-k">${lista.length ? (st.type === 'rest' ? 'Depois' : 'A seguir') : 'Fim à vista'}</span>
+        <span class="seg-l">${lista.length ? lista.map(nome).join('<i aria-hidden="true">·</i>') : 'Último exercício do treino'}</span>
+        <span class="seg-go" aria-hidden="true">›</span>
+      </button>`;
+  }
+
+  // O treino todo, por blocos. Abre por cima e para o relógio, como os detalhes.
+  function showLista() {
+    const jaParado = !!timer?.paused;
+    timer?.pause();
+    const grupos = [];
+    steps.forEach((st, k) => {
+      if (st.type !== 'work') return;
+      const b = blocoDe(st);
+      let g = grupos[grupos.length - 1];
+      if (!g || g.bloco !== b) { g = { bloco: b, ent: [] }; grupos.push(g); }
+      let e = g.ent.find(x => x.ex.id === st.ex.id);
+      if (!e) { e = { st, ex: st.ex, first: k, last: k }; g.ent.push(e); }
+      e.last = k;
+    });
+    // numa pausa, o "agora" é o exercício para onde a pausa leva
+    let ref = i;
+    while (ref < steps.length - 1 && steps[ref].type !== 'work') ref++;
+    const estado = e => (e.last < ref ? 'feito' : e.first <= ref ? 'agora' : 'falta');
+    const ultimosDe = e => [...ultimoUso.values()].filter(u => u.k >= e.first && u.k <= e.last).map(u => u.m.nome.toLowerCase());
+    const dlg = document.createElement('div');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<div class="sheet-body lista-treino">
+      <div class="sheet-handle"></div>
+      <h3>${esc(session.title)}</h3>
+      ${grupos.map(g => `<section><h4>${esc(g.bloco)}</h4><ol>${g.ent.map(e => {
+        const ult = ultimosDe(e);
+        return `<li class="lst-${estado(e)}">
+          <span class="lst-nome">${esc(e.ex.name)}</span>
+          <span class="lst-mat">${materialDe(e.st).map(m => icone(m.icon)).join('')}</span>
+          ${ult.length && estado(e) !== 'feito' ? `<small>último uso: ${esc(ult.join(', '))}</small>` : ''}
+        </li>`;
+      }).join('')}</ol></section>`).join('')}
+      <button class="btn btn-primary" data-close>Voltar ao treino</button>
+    </div>`;
+    root.appendChild(dlg);
+    dlg.querySelector('.lst-agora')?.scrollIntoView({ block: 'center' });
+    const close = () => { dlg.remove(); if (!jaParado) timer?.resume(); };
+    dlg.querySelector('[data-close]').addEventListener('click', close);
+    dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
+  }
   let i = 0;
   let timer = null;
   let figOff = null;
@@ -170,6 +258,7 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
             <button class="btn btn-ghost" data-add="10">+10s</button>
           </div>
           <button class="link srun-skip" data-next>Saltar pausa</button>
+          ${rodape(i)}
         </div>`;
       timer = countdown(st.seconds, {
         tone: 'rest',
@@ -194,6 +283,7 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
             <button class="btn btn-ghost" data-add="300">+5 min</button>
           </div>
           <button class="btn btn-primary btn-big" data-next>Terminei</button>
+          ${rodape(i)}
         </div>`;
       timer = countdown(st.seconds, {
         tone: 'work',
@@ -228,6 +318,7 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
             ? `<button class="link srun-skip" data-next>Saltar exercício</button>`
             : `<button class="btn btn-primary btn-big" data-next>Feito</button>`}
           ${st.item?.homeAlt ? `<button class="btn btn-ghost" data-swap-now="${st.ex.id}" data-alt="${st.item.homeAlt.id}">Trocar por ${esc(st.item.homeAlt.name)}</button>` : ''}
+          ${rodape(i)}
         </div>`;
       if (isTime) {
         if (!st.inicioBloco) beep('go');
@@ -250,6 +341,7 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
       if (confirm('Sair da sessão? O que já fizeste pode ser registado no fim.')) { finish(true); }
     });
     root.querySelector('[data-next]')?.addEventListener('click', () => advance());
+    root.querySelector('[data-lista]')?.addEventListener('click', () => showLista());
     root.querySelector('[data-pause]')?.addEventListener('click', e => {
       if (!timer) return;
       if (aEspera) {

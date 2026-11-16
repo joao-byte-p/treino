@@ -461,6 +461,33 @@ body::before {
   .grid2 { grid-template-columns: repeat(4, 1fr); }
   .tabs { left: 50%; right: auto; transform: translateX(-50%); width: 560px; bottom: 16px; }
 }
+/* Durante o treino: "A seguir" fixo no fundo, e a lista do treino numa folha.
+   O ecrã ganha espaço em baixo para a linha nunca tapar o botão principal. */
+.srun-work, .srun-rest, .srun-cardio { padding-bottom: calc(var(--sab) + 88px); }
+.srun-seguir { position: fixed; left: 12px; right: 12px; bottom: calc(var(--sab) + 10px); max-width: 536px; margin: 0 auto; z-index: 3;
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--line-strong); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28); text-align: left; color: var(--text); }
+.seg-k { flex: none; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+.seg-l { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-l i { font-style: normal; color: var(--text-3); margin: 0 6px; }
+.seg-ex svg { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: var(--mint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.seg-go { flex: none; font-size: 20px; color: var(--text-3); }
+.srun-arrumar { display: flex; align-items: center; gap: 8px; align-self: stretch; margin: 14px 0 0; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--mint) 12%, transparent); font-size: 14px; text-align: left; }
+.srun-arrumar svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--mint); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.lista-treino { max-height: 82dvh; overflow-y: auto; }
+.lista-treino h4 { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); margin: 16px 0 6px; }
+.lista-treino ol { display: grid; gap: 4px; }
+.lista-treino li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; padding: 9px 10px; border-radius: 12px; }
+.lista-treino li small { grid-column: 1 / -1; font-size: 12px; color: var(--mint); font-weight: 600; }
+.lst-nome { font-size: 15px; font-weight: 600; }
+.lst-mat { display: flex; gap: 6px; }
+.lst-mat svg { width: 17px; height: 17px; fill: none; stroke: var(--text-2); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.lst-feito { opacity: 0.45; }
+.lst-feito .lst-nome { text-decoration: line-through; text-decoration-thickness: 1px; }
+.lst-agora { background: var(--fill); box-shadow: inset 3px 0 0 var(--mint); }
+.lista-treino .btn { width: 100%; margin-top: 16px; }
+
 /* Guia do banco: cada posição do encosto desenhada de lado, com o que serve. */
 .kitang { display: grid; gap: 12px; margin-top: 12px; }
 .kitang li { display: grid; grid-template-columns: 88px 1fr; gap: 14px; align-items: center; }
