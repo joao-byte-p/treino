@@ -268,6 +268,25 @@ const falha = m => problemas.push(m);
   if (st.repBonus['db-push-press']) falha('com a carga a subir, as repetições extra deviam sair');
 }
 
-console.log('correções, temporizador, força, progressão, blocos, HIIT, joelho, material, halteres, banco e discos: 12 cenários');
+// ── 13. modo cuidado: tira tudo o que dobra o joelho com carga, step-down incluído ─
+{
+  const store = await import('../js/store.js');
+  const { buildWeek } = await import('../js/engine/planner.js');
+  const { BY_ID } = await import('../js/data/exercises.js');
+  const st = store.defaultState(); st.onboarded = true; st.kneeFlag = true;
+  const seg = store.mondayOf(new Date(2026, 10, 23));
+  for (const w of [0, 1, 2, 3]) {
+    st.profile.cycleStart = store.iso(new Date(seg.getTime() - w * 7 * 864e5));
+    const sem = buildWeek(st, seg).sessions;
+    const ids = sem.flatMap(x => x.blocks.flatMap(b => b.items.map(i => i.ex.id)));
+    const maus = ids.filter(id => BY_ID[id].knee === 'care' || id === 'slow-step-down');
+    if (maus.length) falha(`modo cuidado (semana ${w + 1}) ainda tem: ${[...new Set(maus)].join(', ')}`);
+    if (ids.some(id => id.startsWith('run-'))) falha('modo cuidado com corrida');
+    const comParede = sem.find(x => x.blocks.some(b => b.items.some(i => i.ex.pattern === 'knee')));
+    if (comParede && !comParede.notes.some(n => /só até meio/.test(n))) falha('isometria de parede em modo cuidado sem a nota do ângulo');
+  }
+}
+
+console.log('correções, temporizador, força, progressão, blocos, HIIT, joelho, material, halteres, banco, discos e modo cuidado: 13 cenários');
 if (problemas.length) { console.log(`${problemas.length} problemas:\n  ` + problemas.join('\n  ')); process.exitCode = 1; }
 else console.log('sem problemas');

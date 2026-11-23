@@ -105,11 +105,17 @@ export const DAY_META = {
 };
 
 // ---------- utilitários de seleção ----------
+const SAI_EM_MODO_CUIDADO = new Set(['slow-step-down']);
+
 export function allowed(ex, profile, kneeFlag) {
   const eq = profile.equipment || {};
   if (!ex.equipment.every(e => eq[e] !== false)) return false;
   if (profile.kneeSensitive && ex.knee === 'avoid') return false;
-  if (kneeFlag && ex.knee === 'care' && ['squat', 'knee', 'hiit', 'cardio'].includes(ex.pattern)) return false;
+  // Modo cuidado (joelho a queixar-se esta semana): sai tudo o que carrega o joelho
+  // dobrado — agachamentos, afundos, corrida, saltos, mas também os alongamentos de
+  // flexão profunda e o step-down, que é o gesto de descer um degrau. A dor que
+  // costuma aparecer é justamente a descer escadas.
+  if (kneeFlag && (ex.knee === 'care' || SAI_EM_MODO_CUIDADO.has(ex.id))) return false;
   return true;
 }
 
@@ -521,6 +527,12 @@ function buildSession(type, state, week, dateISO, cardioIndex) {
   // a nota das barras só faz sentido se o dia tiver mesmo exercício de barra
   if (s.blocks.some(b => b.items.some(i => i.homeAlt))) {
     s.notes.push('Se as barras estiverem ocupadas, os exercícios de barra têm o botão “casa” para trocar pela versão sem barra.');
+  }
+
+  // Em modo cuidado, as isometrias de parede ficam (costumam até aliviar), mas
+  // só até meio: a app não sabe o ângulo, por isso diz-lho.
+  if (state.kneeFlag && s.blocks.some(b => b.items.some(i => i.ex.pattern === 'knee'))) {
+    s.notes.push('Joelho em modo cuidado: nas isometrias de parede desce só até meio, joelho pouco dobrado. Acima de 3 em 10 de dor, salta o exercício.');
   }
 
   encherAteMinimo(s, state);

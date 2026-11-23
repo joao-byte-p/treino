@@ -51,7 +51,7 @@ export function renderHome(nav) {
       <strong>Altura de comprar discos.</strong> ${discos.presos.length} exercícios já estão nos ${discos.teto} kg e a subir só por repetições (${esc(discos.presos.slice(0, 3).map(x => x.ex.name).join(' · '))}). ${esc(discos.sugestao)} levam-te até ${discos.novoTeto} kg por halter, se couberem nas barras.
       <div class="notice-acoes"><button type="button" class="link" data-discos-comprei>Já comprei</button><button type="button" class="link" data-discos-adiar>Mais tarde</button></div>
     </div>` : '';
-  const kneeNotice = state.kneeFlag ? `<div class="notice notice-warn">Joelho em modo cuidado: sem corrida nem exercícios de impacto esta semana. Desliga nas Definições quando estiver bem.</div>` : '';
+  const kneeNotice = state.kneeFlag ? `<div class="notice notice-warn">Joelho em modo cuidado: esta semana sem corrida, saltos, agachamentos, afundos nem descidas de degrau. Desliga no Perfil quando descer escadas deixar de doer.</div>` : '';
 
   // Se ele já treinou antes e há dias que não aparece, a app diz-lhe quantos.
   // Sem drama e sem contar dias a quem está a começar: um zero não é uma falha.
