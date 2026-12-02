@@ -573,15 +573,34 @@ export function buildWeek(state, date = new Date()) {
   const { week, cycle, monday } = cycleInfo(p, date, state);
   const days = Math.min(7, Math.max(5, p.daysPerWeek || 5));
   const template = [...(TEMPLATES[p.goal]?.[days] || TEMPLATES.saude[5])];
-  // Trocas de dia: quando ele não pode treinar num dia (escritório) e passa o treino
-  // para outro. É uma TROCA, não uma remoção — a semana mantém os dias de treino que
-  // o perfil pede, e o dia de origem fica com o que estava no destino.
+  // Trocas de dia: quando ele não pode treinar num dia e passa o treino para outro.
+  // É uma TROCA, não uma remoção — a semana mantém os dias de treino que o perfil
+  // pede. As trocas são uma lista aplicada por ordem: guardadas por dia de origem,
+  // uma segunda troca a partir do mesmo dia apagava a primeira.
   const trocado = new Array(7).fill(false);
-  for (const [de, para] of Object.entries(state.movidos || {})) {
+  for (const [de, para] of state.trocas || []) {
     const i = diaDaSemana(monday, de), j = diaDaSemana(monday, para);
     if (i < 0 || j < 0 || i === j) continue;
     [template[i], template[j]] = [template[j], template[i]];
     trocado[i] = trocado[j] = true;
+  }
+  // O que ficou registado manda. Se ele fez uma corrida num dia que o plano dá como
+  // força, a força vai para o dia da semana que ficou com a corrida — de preferência
+  // um que ele trocou à mão, que é onde a intenção dele está. Sem isto, o registo
+  // da corrida aparecia dentro de um treino de força e a corrida repetia-se.
+  for (let d = 0; d < 7; d++) {
+    const dd = new Date(monday); dd.setDate(monday.getDate() + d);
+    const feito = (state.logs || []).find(l => l.date === iso(dd) && l.completed);
+    if (!feito || !DAY_META[feito.type] || feito.type === 'rest' || template[d] === 'rest' || template[d] === feito.type) continue;
+    const livres = [0, 1, 2, 3, 4, 5, 6].filter(j => {
+      if (j === d || template[j] !== feito.type) return false;
+      const dj = new Date(monday); dj.setDate(monday.getDate() + j);
+      return !(state.logs || []).some(l => l.date === iso(dj) && l.completed);
+    });
+    if (!livres.length) continue;
+    const j = livres.find(k => trocado[k]) ?? livres.find(k => k > d) ?? livres[0];
+    [template[d], template[j]] = [template[j], template[d]];
+    trocado[d] = trocado[j] = true;
   }
   let cardioIndex = 0;
   const sessions = template.map((type, i) => {

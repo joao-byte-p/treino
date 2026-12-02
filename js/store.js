@@ -62,7 +62,7 @@ export function defaultState() {
     figuraMarcada: {},        // exerciseId -> { date, nota } quando ele marca a figura como errada
     logs: [],                 // sessões registadas
     swaps: {},                // "YYYY-MM-DD" -> { exerciseId: replacementId }
-    movidos: {},              // "YYYY-MM-DD" -> "YYYY-MM-DD": treino trocado para outro dia
+    trocas: [],               // [[dia, dia], ...] trocas de treino entre dias, aplicadas por ordem
     extras: {},               // "YYYY-MM-DD" -> { tipo, minutos }: treino pedido por ele num dia de descanso
     fechosVistos: {},         // segunda-feira "YYYY-MM-DD" -> true: o ecrã de fecho dessa semana já foi visto
     pausas: [],               // [{ de, ate, motivo }]: férias, doença, viagem — o ciclo congela
@@ -86,6 +86,17 @@ function corrigeHalteres(st) {
   }
   const teto = p.dumbbellMaxKg || 10;
   for (const [id, kg] of Object.entries(st.loads || {})) if (kg > teto) st.loads[id] = teto;
+}
+
+// As trocas eram um objeto { origem: destino }; passam a lista ordenada. A ordem
+// das chaves é a ordem em que foram feitas. Trocas com mais de dois meses saem.
+function migraTrocas(st) {
+  if (st.movidos && Object.keys(st.movidos).length) {
+    st.trocas = [...(st.trocas || []), ...Object.entries(st.movidos)];
+  }
+  delete st.movidos;
+  const limite = iso(new Date(Date.now() - 60 * 864e5));
+  st.trocas = (st.trocas || []).filter(t => Array.isArray(t) && t[0] >= limite && t[1] >= limite);
 }
 
 function corrigeTempos(st) {
@@ -118,6 +129,7 @@ function load() {
     const st = { ...defaultState(), ...parsed, profile: { ...defaultState().profile, ...(parsed.profile || {}) } };
     if (st.profile.minutes < 30) st.profile.minutes = 30; // 30 min passou a ser o mínimo
     corrigeTempos(st);
+    migraTrocas(st);
     corrigeHalteres(st);
     limpaFigurasRevistas(st);
     return st;
@@ -190,9 +202,11 @@ export function figuraMarcada(exId) { return !!state.figuraMarcada?.[exId]; }
 // troca e não o resultado, para o plano continuar a ser gerado e a semana a ter os
 // dias de treino que o perfil pede. Chamar com o mesmo par desfaz.
 export function moverTreino(de, para) {
-  if (!state.movidos) state.movidos = {};
-  if (state.movidos[de] === para) delete state.movidos[de];
-  else state.movidos[de] = para;
+  if (!state.trocas) state.trocas = [];
+  const ult = state.trocas[state.trocas.length - 1];
+  // trocar o mesmo par duas vezes seguidas desfaz; tudo o resto acumula por ordem
+  if (ult && ((ult[0] === de && ult[1] === para) || (ult[0] === para && ult[1] === de))) state.trocas.pop();
+  else state.trocas.push([de, para]);
   persist();
 }
 
@@ -222,6 +236,7 @@ export function importJSON(text, { manterHora = false } = {}) {
   // apagar definições que ainda não existiam quando foi feita.
   state = { ...defaultState(), ...parsed, profile: { ...defaultState().profile, ...parsed.profile } };
   corrigeTempos(state);
+  migraTrocas(state);
   corrigeHalteres(state);
   limpaFigurasRevistas(state);
   persist(manterHora);
