@@ -40,6 +40,19 @@ const registo = (date, type, extra = {}) => ({ date, type, title: type, complete
   B.desligarBebe(s);
   certo(s.fasesBebe.length === 0, 'ligar e desligar no mesmo dia sem treino devia não deixar rasto');
 
+  // experimentar: ligar num dia em que já treinou pelo plano normal, responder às
+  // perguntas no dia seguinte e desligar sem guardar nenhum treino do modo
+  s.logs.push(registo('2027-01-13', 'forcaA'));
+  B.ligarBebe(s);
+  acertar('2027-01-14');
+  B.responderBebe(s, '2027-01-14', 15, 'bem');
+  const cicloAntes = JSON.stringify(P.cycleInfo(s.profile, new DataFalsa(), s));
+  B.desligarBebe(s);
+  certo(s.fasesBebe.length === 0 && !s.bebe['2027-01-14'], 'experimentar o modo sem guardar um treino dele devia não deixar rasto');
+  certo(JSON.stringify(P.cycleInfo(s.profile, new DataFalsa(), s)) === cicloAntes && !P.buildWeek(s, new DataFalsa()).bebe, 'depois de experimentar, a semana e o ciclo deviam estar como antes');
+  s.logs.length = 0;
+
+  acertar('2027-01-13');
   B.ligarBebe(s);
   acertar('2027-01-21'); // quinta da semana seguinte
   const f = B.desligarBebe(s);
@@ -49,6 +62,7 @@ const registo = (date, type, extra = {}) => ({ date, type, title: type, complete
   certo(s.fasesBebe.length === 1 && s.fasesBebe[0].ate === null, 'voltar a ligar com a saída marcada devia cancelar a saída, sem criar outra fase');
 
   acertar('2027-01-25'); // segunda, sem treino hoje
+  s.logs.push(registo('2027-01-20', 'bebeForca'));
   certo(B.desligarBebe(s)?.ate === '2027-01-25', 'desligar a uma segunda sem treino devia valer já nesse dia');
 }
 

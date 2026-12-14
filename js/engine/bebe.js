@@ -67,15 +67,18 @@ export function ligarBebe(state, hoje = iso(new Date())) {
 }
 
 // Sair vale a partir da segunda seguinte: a semana em curso acaba como começou, e o
-// plano normal volta numa semana inteira. Ligado e desligado no mesmo dia, sem
-// treino feito, foi engano e não deixa rasto.
+// plano normal volta numa semana inteira. Ligado e desligado na mesma semana sem
+// nenhum treino do modo guardado foi engano ou experiência, e não deixa rasto: a
+// semana e o ciclo ficam como estavam. Um treino do plano normal feito nesses dias
+// (o de hoje de manhã, antes de ligar) não conta como treino do modo.
 export function desligarBebe(state, hoje = iso(new Date())) {
   const f = faseBebe(state, hoje);
   if (!f || f.ate) return null;
   const treinouHoje = !!feito(state, hoje);
-  if (f.de === hoje && !treinouHoje) {
+  const treinosDoModo = (state.logs || []).some(l => l.completed && l.date >= f.de && String(l.type).startsWith('bebe'));
+  if (f.de >= segundaDe(hoje) && !treinosDoModo) {
     state.fasesBebe = state.fasesBebe.filter(x => x !== f);
-    if (state.bebe) delete state.bebe[hoje];
+    for (const d of Object.keys(state.bebe || {})) if (d >= f.de) delete state.bebe[d];
     return null;
   }
   const seg = segundaDe(hoje);

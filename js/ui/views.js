@@ -808,7 +808,7 @@ function modoBebeCard(state) {
   const ligado = !!fase && !fase.ate;
   const texto = !fase ? 'Para semanas sem rotina. Em vez de dias marcados, uma lista semanal (duas de força, duas de cardio, duas de mobilidade) e treinos de 10 a 30 minutos montados na hora, conforme o tempo que tens e como dormiste. Não há faltas, e as cargas mantêm-se em vez de subir.'
     : fase.ate ? `De saída: o plano normal volta na segunda, ${fmtDate(fase.ate)}, numa semana de Adaptação. Até lá continuas sem dias marcados. Liga outra vez para ficar.`
-    : `Ligado desde ${fmtDate(fase.de)}. O ciclo de quatro semanas fica à espera. Quando desligares, o plano normal volta na segunda seguinte, numa semana de Adaptação.`;
+    : `Ligado desde ${fmtDate(fase.de)}. O ciclo de quatro semanas fica à espera. Quando desligares, o plano normal volta na segunda seguinte, numa semana de Adaptação. Se for só para experimentar: desligar na mesma semana sem guardar nenhum treino do modo deixa tudo como estava.`;
   return `<section class="card">
       <h3>Modo recém-nascido</h3>
       <label class="toggle"><input type="checkbox" data-modo-bebe ${ligado ? 'checked' : ''}><span>Treinar sem dias marcados<small>Sessões curtas, decididas no próprio dia</small></span></label>
