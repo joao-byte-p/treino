@@ -749,3 +749,15 @@ body::before {
 .mmss label:focus-within { border-color: var(--line-strong); }
 .mmss input { width: 100%; min-width: 0; background: none; border: 0; outline: none; padding: 12px 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .mmss small { color: var(--text-3); font-size: 13px; font-weight: 600; }
+
+/* ── modo recém-nascido ── */
+.card-bebe .field { margin-top: 14px; }
+.card-bebe .btn-big { margin-top: 18px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.bebe-trocas { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bebe-trocas .actions-row { flex-wrap: wrap; margin-bottom: 8px; }
+.bebe-trocas .actions-row .btn { flex: 1 1 30%; }
+.card-passeio .actions-row { margin-top: 12px; }
+.card-passeio .actions-row .btn { flex: 1; }
+.card-bebe .seg button { padding: 10px 2px; white-space: nowrap; }
+.card-passeio .actions-row .btn { white-space: nowrap; padding-left: 4px; padding-right: 4px; }

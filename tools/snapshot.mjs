@@ -58,6 +58,7 @@ const st = estado();
 localStorage.setItem('treino.v1', JSON.stringify(st));
 const store = await import('../js/store.js');
 const kit = await import('../js/ui/kit.js');
+const bebe = await import('../js/engine/bebe.js');
 store.update(s => { Object.assign(s, st, { profile: { ...s.profile, ...st.profile } }); });
 
 const ECRAS = {
@@ -77,6 +78,17 @@ const ECRAS = {
   progress: () => views.renderProgress(nav),
   settings: () => views.renderSettings(nav, false),
   onboarding: () => views.renderSettings(nav, true),
+  // Modo recém-nascido. Ficam no fim porque mexem no estado: ligam o modo, respondem
+  // às duas perguntas e trocam o tipo, pela ordem em que ele o faria.
+  'bebe-home-perguntas': () => { store.update(s => { bebe.ligarBebe(s); }); return views.renderHome(nav); },
+  'bebe-settings': () => views.renderSettings(nav, false),
+  'bebe-plan': () => views.renderPlan(nav, 0),
+  'bebe-plan-proxima': () => views.renderPlan(nav, 1),
+  'bebe-day-livre': () => views.renderDay(nav, iso(new Date()), null),
+  'bebe-home-forca': () => { store.update(s => { bebe.responderBebe(s, iso(new Date()), 15, 'bem'); }); return views.renderHome(nav); },
+  'bebe-day-forca': () => views.renderDay(nav, iso(new Date()), null),
+  'bebe-home-corrida': () => { store.update(s => { bebe.definirTipoBebe(s, iso(new Date()), 'bebeCorrida'); }); return views.renderHome(nav); },
+  'bebe-home-noite-ma': () => { store.update(s => { bebe.responderBebe(s, iso(new Date()), 20, 'mal'); bebe.addPasseio(s, iso(new Date()), 30); }); return views.renderHome(nav); },
 };
 
 fs.mkdirSync(DIR, { recursive: true });

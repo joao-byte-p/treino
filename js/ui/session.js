@@ -8,6 +8,7 @@ import { timerRing, setRing } from './components.js';
 import { esc, illustration, ytUrl, toast, prescription, ligarMmss, lerMmss, camposMmss, icone } from './components.js';
 import { materialDaSessao, itensDoExercicio } from '../engine/material.js';
 import { contasDaSemana, oQueFechou } from '../engine/fecho.js';
+import { contasBebe, categoriaDe, ALVOS, resumoBebe, essenciaisFeitos } from '../engine/bebe.js';
 import { montarFecho } from './fecho.js';
 import { hasPose, mountFigure } from './figure.js';
 import { applyAlt } from './views.js';
@@ -28,6 +29,25 @@ export function buildSteps(session) {
       }
     } else if (b.kind === 'cardio') {
       for (const it of b.items) push({ type: 'work', mode: 'cardio', ex: it.ex, seconds: it.time, label: b.title, note: it.note });
+    } else if (b.superserie) {
+      // Supersérie: uma série de cada exercício do par, com uma troca curta entre
+      // eles, e a pausa a sério só depois do último. É a ordem que muda; o registo
+      // e a progressão continuam por exercício.
+      const voltas = Math.max(...b.items.map(i => i.sets || 1));
+      const fila = [];
+      for (let s = 1; s <= voltas; s++) b.items.forEach(it => { if (s <= (it.sets || 1)) fila.push({ it, s }); });
+      fila.forEach(({ it, s }, k) => {
+        const sides = it.perSide ? ['Lado esquerdo', 'Lado direito'] : [null];
+        const label = (it.sets || 1) > 1 ? `Série ${s}/${it.sets}` : b.title;
+        for (const side of sides) {
+          if (it.time) push({ type: 'work', mode: 'time', ex: it.ex, seconds: it.time, label, side, block: b.title, load: it.load, item: it });
+          else push({ type: 'work', mode: 'reps', ex: it.ex, reps: it.reps, label, side, block: b.title, load: it.load, item: it });
+        }
+        const seg = fila[k + 1];
+        const parSeguinte = session.blocks[session.blocks.indexOf(b) + 1];
+        if (seg && it.rest) push({ type: 'rest', seconds: it.rest, label: seg.s === s ? 'Troca' : `Pausa · volta ${s}/${voltas}`, next: seg.it.ex });
+        else if (!seg && it.rest && parSeguinte?.superserie) push({ type: 'rest', seconds: it.rest, label: 'Próximo par', next: parSeguinte.items[0].ex });
+      });
     } else {
       b.items.forEach((it, idx) => {
         const sides = it.perSide ? ['Lado esquerdo', 'Lado direito'] : [null];
@@ -65,6 +85,7 @@ function frase(e) {
   if (e.type === 'reps') return e.teto ? `${e.ex} no teto dos ${e.teto} kg: passa a +${e.bonus} reps` : `${e.ex} no topo da cadeia: passa a +${e.bonus} reps`;
   if (e.type === 'tempo') return `${e.ex} no topo da cadeia: passa a +${e.bonus} segundos`;
   if (e.type === 'limite') return `${e.ex} é o fim desta cadeia. Não tenho nada mais difícil para te dar aqui.`;
+  if (e.type === 'menos') return `Custou demasiado: ${e.ex} desce para ${e.kg} kg`;
   if (e.type === 'comprar') return `${e.ex} chegou ao fim do que ${e.teto} kg dão. É aqui que compensa comprar mais peso.`;
   return 'Progresso registado';
 }
@@ -211,6 +232,14 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
   // o que este treino faz à semana: dá sentido a guardar
   function weekAfter() {
     const st = getState();
+    // No modo recém-nascido não há dias previstos: o que se mostra é a linha da
+    // lista semanal que este treino fecha.
+    if (session.bebe) {
+      const cat = categoriaDe(session.type);
+      if (!cat) return '';
+      const n = contasBebe(st, dateISO, dateISO)[cat] + 1;
+      return `<div class="stat"><span class="stat-n">${n}<small>/${ALVOS[cat]}</small></span><span class="stat-l">${{ forca: 'força', cardio: 'cardio', mob: 'mobilidade' }[cat]} na semana</span></div>`;
+    }
     const wk = buildWeek(st, new Date(dateISO));
     const previstos = wk.sessions.filter(x => x.type !== 'rest' && !x.extra).length;
     const feitos = wk.sessions.filter(x => !x.extra).filter(x => {
@@ -497,6 +526,10 @@ export function mountSession(root, nav, dateISO, altIndex, { soRegistar = false 
       // dos três e fecha-se também com treinos mais longos, sem mérito de constância.
       const linhaTempo = fechou.tempo ? `Tempo da semana fechado: ${depois.minsDone} de ${depois.minsPlan} min` : null;
       const avisos = [...events.slice(0, 1), ...(linhaTempo ? [linhaTempo] : [])];
+      if (session.bebe) {
+        const c = contasBebe(getState(), dateISO);
+        avisos.push(essenciaisFeitos(c) && !essenciaisFeitos(contasBebe(getState(), dateISO, dateISO)) ? 'O essencial da semana está feito: duas de força e duas de cardio.' : resumoBebe(c));
+      }
       if (!avisos.length) toast('Sessão guardada');
       avisos.forEach((t, k) => setTimeout(() => toast(t), 300 + k * 3000));
     });

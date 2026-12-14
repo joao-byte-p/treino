@@ -66,6 +66,9 @@ export function defaultState() {
     extras: {},               // "YYYY-MM-DD" -> { tipo, minutos }: treino pedido por ele num dia de descanso
     fechosVistos: {},         // segunda-feira "YYYY-MM-DD" -> true: o ecrã de fecho dessa semana já foi visto
     pausas: [],               // [{ de, ate, motivo }]: férias, doença, viagem — o ciclo congela
+    fasesBebe: [],            // [{ de, ate }]: modo recém-nascido; `ate` exclusivo, vazio enquanto dura
+    bebe: {},                 // "YYYY-MM-DD" -> { minutos, sono, tipo, intenso, variante, criado }: o treino pedido nesse dia
+    passeios: {},             // "YYYY-MM-DD" -> minutos de caminhada com o bebé
     kneeFlag: false,          // joelho a queixar-se esta semana
     updatedAt: Date.now(),
   };

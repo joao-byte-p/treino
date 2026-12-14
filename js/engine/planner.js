@@ -1,6 +1,7 @@
 // Motor de regras: transforma perfil + estado em plano semanal e sessões de 30 minutos.
 import { EXERCISES, BY_ID, chainLevels } from '../data/exercises.js';
 import { iso, mondayOf } from '../store.js';
+import { faseBebe, escolhaBebe } from './bebe.js';
 
 export const WEEKDAYS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
 export const WEEKDAYS_SHORT = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -14,11 +15,14 @@ export function emPausa(state, dateISO) {
 // Semanas de ciclo consumidas por pausas antes desta segunda-feira. O ciclo não pode
 // andar enquanto ele está fora: senão volta de férias na semana de deload sem ter
 // treinado as três anteriores, e com a semana toda marcada como falhada.
-function semanasPausadas(state, monday) {
+// `desde`: só contam os dias de pausa a partir daí (o recomeço depois de uma fase
+// do modo recém-nascido não herda as pausas de antes).
+function semanasPausadas(state, monday, desde = null) {
   let dias = 0;
   for (const p of state?.pausas || []) {
-    const [a, b] = [new Date(p.de), new Date(p.ate)];
+    let [a, b] = [new Date(p.de), new Date(p.ate)];
     if (Number.isNaN(+a) || Number.isNaN(+b)) continue;
+    if (desde && a < desde) a = desde;
     const fim = new Date(Math.min(b, monday - 1)); // só conta o que já passou
     if (fim < a) continue;
     dias += Math.floor((fim - a) / 864e5) + 1;
@@ -26,12 +30,29 @@ function semanasPausadas(state, monday) {
   return Math.floor(dias / 7);
 }
 
+const dataLocal = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+
+// Cada fase do modo recém-nascido já terminada reinicia a contagem: o plano normal
+// volta na semana 1 (Adaptação) da segunda em que a fase acabou, e não na semana em
+// que tinha ficado meses antes. O número do ciclo continua de onde ia.
 export function cycleInfo(profile, date = new Date(), state = null) {
-  const start = mondayOf(new Date(profile.cycleStart));
+  let start = mondayOf(new Date(profile.cycleStart));
   const monday = mondayOf(date);
+  let ciclosAntes = 0;
+  let recomeco = false;
+  for (const f of state?.fasesBebe || []) {
+    if (!f.ate) continue;
+    const fim = mondayOf(dataLocal(f.ate));
+    if (fim > monday || fim <= start) continue;
+    const ate = mondayOf(dataLocal(f.de));
+    const antes = Math.max(0, Math.round((ate - start) / (7 * 86400000)) - semanasPausadas(state, ate, recomeco ? start : null));
+    ciclosAntes += Math.ceil(antes / 4); // um ciclo começado e deixado a meio também conta
+    start = fim;
+    recomeco = true;
+  }
   const brutas = Math.max(0, Math.round((monday - start) / (7 * 86400000)));
-  const weeks = Math.max(0, brutas - (state ? semanasPausadas(state, monday) : 0));
-  return { week: (weeks % 4) + 1, cycle: Math.floor(weeks / 4) + 1, weeksSinceStart: weeks, monday };
+  const weeks = Math.max(0, brutas - (state ? semanasPausadas(state, monday, recomeco ? start : null) : 0));
+  return { week: (weeks % 4) + 1, cycle: ciclosAntes + Math.floor(weeks / 4) + 1, weeksSinceStart: weeks, monday };
 }
 
 // Reinício marcado e ainda por começar: o início do ciclo está numa segunda que
@@ -102,6 +123,11 @@ export const DAY_META = {
   core: { title: 'Core', sub: 'Anti-extensão · Anti-rotação', tone: 'mobility', icon: 'K' },
   ativo: { title: 'Ativo leve', sub: 'Caminhada · Basket · Piscina', tone: 'mobility', icon: '~' },
   rest: { title: 'Descanso', sub: 'Sono, água, caminhar', tone: 'rest', icon: '·' },
+  // modo recém-nascido: sessões montadas no dia, de 10 a 30 minutos
+  bebeForca: { title: 'Força curta', sub: 'Corpo inteiro · superséries', tone: 'strength', icon: 'F' },
+  bebeCorrida: { title: 'Corrida curta', sub: 'Piso regular', tone: 'cardio', icon: 'R' },
+  bebeHiit: { title: 'HIIT curto', sub: 'Intervalos sem impacto', tone: 'hiit', icon: 'H' },
+  bebeMob: { title: 'Mobilidade', sub: 'Lento e intencional', tone: 'mobility', icon: 'M' },
 };
 
 // ---------- utilitários de seleção ----------
@@ -540,6 +566,168 @@ function buildSession(type, state, week, dateISO, cardioIndex) {
   return s;
 }
 
+// ── modo recém-nascido ───────────────────────────────────────────────────────
+// Não é um segundo motor: usa os mesmos blocos, com três diferenças. O tempo é o
+// que ele disse que tinha (o mínimo de 30 minutos não vale aqui), a prescrição é
+// sempre a de uma semana de volume (manter a intensidade, não progredir) e a força
+// vem em superséries, que é o que cabe em 15 minutos.
+const SEMANA_BEBE = 2;
+const TROCA = 15;   // segundos entre os dois exercícios de um par
+
+// Cada posição tem recuos: com o joelho em modo cuidado o agachamento sai e entra
+// a ponte de glúteos, em vez de o par ficar coxo.
+const FORCA_BEBE = {
+  A: {
+    pares: [[['squat', 'thrust', 'kneeiso'], ['pushup', 'chestpress']], [['row', 'chestrow'], ['antiext', 'plank']], [['thrust', 'calf'], ['lateral', 'triceps']]],
+    aquecer: ['arm-circles', 'hip-circles'], arrefecer: ['hip-flexor-stretch', 'downdog-cobra'],
+    sub: 'Agachar · Empurrar · Puxar · Core',
+  },
+  B: {
+    pares: [[['hinge', 'thrust', 'backext'], ['press', 'pike', 'pushup']], [['chestrow', 'row'], ['sideplank', 'birddog']], [['kneeiso', 'lunge', 'calf'], ['curl', 'reardelt']]],
+    aquecer: ['arm-circles', 'hip-circles'], arrefecer: ['figure-four', 'hamstring-stretch'],
+    sub: 'Anca · Ombros · Puxar · Core',
+  },
+};
+
+function forcaBebe(s, state, e) {
+  const v = FORCA_BEBE[e.variante] || FORCA_BEBE.A;
+  const total = e.minutos * 60;
+  // Aquecimento só a partir dos 15 minutos, e curto: em 10 a primeira série faz de
+  // aquecimento (Iversen et al. 2021: chega o aquecimento específico do exercício).
+  const w = e.minutos >= 15 ? warmupBlock(v.aquecer.slice(0, e.minutos >= 20 ? 2 : 1), state) : null;
+  const c = e.minutos >= 20 ? cooldownBlock(v.arrefecer.slice(0, e.minutos >= 30 ? 2 : 1), state) : null;
+  const budget = total - blockSeconds(w) - blockSeconds(c);
+
+  const usados = new Set();
+  const escolher = cadeias => {
+    for (const ch of cadeias) {
+      const ex = pickFromChain(ch, state);
+      if (ex && !usados.has(ex.id)) { usados.add(ex.id); return ex; }
+    }
+    return null;
+  };
+  const pausa = e.sono === 'mal' ? 60 : 45;
+  const montar = par => {
+    const itens = par.map(escolher).filter(Boolean).map(ex => ({ ...strengthItem(ex, state, SEMANA_BEBE, 1), sets: 1 }));
+    itens.forEach((it, k) => { it.rest = k < itens.length - 1 ? TROCA : pausa; });
+    return itens;
+  };
+  let atual = v.pares.slice(0, 2).map(montar).filter(p => p.length);
+  const custo = ps => ps.reduce((a, p) => a + p.reduce((b, i) => b + estimateStrengthSeconds(i), 0), 0);
+  // Sobe por degraus enquanto couber, um par de cada vez: segunda série a cada par,
+  // depois um terceiro par, depois a terceira e a quarta séries. Um degrau que não
+  // cabe salta-se, e os pares nunca ficam com mais de uma série de diferença.
+  const mais = k => () => (atual[k] && atual[k][0].sets < 4 ? atual.map((p, j) => (j === k ? p.map(i => ({ ...i, sets: i.sets + 1 })) : p)) : null);
+  const terceiro = () => { const p = montar(v.pares[2]); return p.length ? [...atual, p.map(i => ({ ...i, sets: 2 }))] : null; };
+  for (const degrau of [mais(0), mais(1), terceiro, mais(0), mais(1), mais(2), mais(0), mais(1)]) {
+    const cand = degrau();
+    if (!cand || custo(cand) > budget) continue;
+    atual = cand;
+  }
+  if (w) s.blocks.push(w);
+  atual.forEach((p, k) => s.blocks.push({ kind: 'strength', superserie: p.length > 1, title: `Par ${k + 1}`, items: p }));
+  if (c) s.blocks.push(c);
+  s.title = `Força curta ${e.variante || 'A'}`;
+  s.subtitle = v.sub;
+  s.notes.push('Superséries: uma série de um, 15 segundos, uma série do outro, e só então a pausa.');
+  if (!w) s.notes.push('Sem aquecimento à parte: faz a primeira série de cada exercício mais devagar.');
+  // à frente das outras: na Home só cabe a primeira nota, e esta é a que muda o treino
+  if (e.sono === 'mal') s.notes.unshift('Noite má: o mesmo peso, mas fica a duas ou três repetições do limite.');
+}
+
+// Minutos fáceis · firmes · fáceis para cada duração. O aquecimento da corrida é a
+// própria corrida devagar, por isso o tempo todo é dela.
+const RITMO = { 10: [2, 6, 2], 15: [4, 8, 3], 20: [5, 12, 3], 30: [5, 20, 5] };
+
+function corridaBebe(s, state, e) {
+  const correr = pickId('run-z2', state);
+  if (!correr) {
+    // joelho em modo cuidado: a corrida sai, e sem impacto sobra andar depressa
+    s.blocks.push(cardioBlock(BY_ID['walk-brisk'], e.minutos, 'Joelho em modo cuidado: caminhada rápida, a aquecer sem ofegar.'));
+    s.title = 'Caminhada rápida'; s.subtitle = 'Sem impacto';
+    return;
+  }
+  if (e.intenso) {
+    const [a, b, c] = RITMO[e.minutos] || RITMO[15];
+    // nas mais longas alterna intervalos e ritmo contínuo, pelo número de corridas já feitas
+    const feitas = (state.logs || []).filter(l => l.completed && l.type === 'bebeCorrida' && l.date < s.date).length;
+    const intervalos = e.minutos >= 20 && feitas % 2 === 1;
+    const n = Math.floor(b / 3);
+    const nota = intervalos
+      ? `${a} min fáceis · ${n} × (2 min fortes + 1 min leve) · ${e.minutos - a - n * 3} min fáceis.`
+      : `${a} min fáceis · ${b} min firmes, a frases curtas · ${c} min fáceis.`;
+    s.blocks.push(cardioBlock(BY_ID['run-tempo'], e.minutos, nota));
+    s.title = intervalos ? 'Corrida com intervalos' : 'Corrida com ritmo';
+    s.subtitle = 'Piso regular · ritmo firme';
+  } else {
+    const nota = e.sono === 'mal' ? 'Noite má: zona 2, a conseguir falar. Hoje não é dia de ritmo.' : 'Zona 2: consegues falar. O dia intenso fica para outro.';
+    s.blocks.push(cardioBlock(correr, e.minutos, nota));
+    s.title = 'Corrida fácil'; s.subtitle = 'Piso regular · conversável';
+  }
+}
+
+function hiitBebe(s, state, e) {
+  const w = warmupBlock(e.minutos >= 15 ? ['march-in-place', 'hip-circles'] : ['march-in-place'], state);
+  const c = e.minutos >= 20 ? cooldownBlock(['diaphragm-breathing'], state) : null;
+  const feitos = (state.logs || []).filter(l => l.completed && l.type === 'bebeHiit' && l.date < s.date).length;
+  s.blocks.push(w);
+  s.blocks.push(hiitBlock(state, 1 + (feitos % 3), e.minutos * 60 - blockSeconds(w) - blockSeconds(c)));
+  if (c) s.blocks.push(c);
+  s.notes.push('Sem saltos. Forte mas não no máximo: aguenta os 40 segundos inteiros com boa forma.');
+}
+
+const MOB_BEBE = ['cat-cow', 'worlds-greatest', 'ninety-ninety', 'hip-flexor-stretch', 'thoracic-rotation', 'deep-squat-hold', 'ankle-mobility', 'figure-four', 'hamstring-stretch'];
+
+function mobBebe(s, state, e) {
+  const total = e.minutos * 60;
+  // o core só entra a partir dos 20 minutos: antes disso tirava tempo à mobilidade,
+  // que é o que este treino existe para dar
+  if (e.minutos < 20) { s.blocks.push(mobilityBlock(MOB_BEBE, state, total)); return; }
+  const c = cooldownBlock(['diaphragm-breathing'], state);
+  const budget = total - blockSeconds(c);
+  s.blocks.push(mobilityBlock(MOB_BEBE, state, budget * 0.65));
+  s.blocks.push(strengthBlock('Core', ['antiext', 'sideplank', 'birddog', 'plank'], state, SEMANA_BEBE, budget * 0.35, { sets: 2, min: 2, max: 4, maxSets: 3 }));
+  s.blocks.push(c);
+  s.title = 'Mobilidade + Core';
+}
+
+export function buildSessaoBebe(state, dateISO, e) {
+  const meta = DAY_META[e.tipo] || DAY_META.bebeMob;
+  const s = {
+    date: dateISO, type: DAY_META[e.tipo] ? e.tipo : 'bebeMob', title: meta.title, subtitle: meta.sub, tone: meta.tone,
+    week: SEMANA_BEBE, blocks: [], notes: [], alternatives: [], bebe: true, intenso: !!e.intenso, pedido: e,
+  };
+  if (s.type === 'bebeForca') forcaBebe(s, state, e);
+  else if (s.type === 'bebeCorrida') corridaBebe(s, state, e);
+  else if (s.type === 'bebeHiit') hiitBebe(s, state, e);
+  else mobBebe(s, state, e);
+  s.blocks = s.blocks.filter(b => b && b.items && b.items.length);
+  if (state.kneeFlag && s.blocks.some(b => b.items.some(i => i.ex.pattern === 'knee'))) {
+    s.notes.push('Joelho em modo cuidado: nas isometrias de parede desce só até meio, joelho pouco dobrado. Acima de 3 em 10 de dor, salta o exercício.');
+  }
+  s.estMinutes = estimateMinutes(s);
+  return s;
+}
+
+// O dia no modo recém-nascido: a sessão que ele pediu, ou um dia livre. Um dia
+// livre é do tipo descanso para todo o resto da app (calendário, contas, anéis),
+// e por isso nunca vira falta.
+function buildDiaBebe(state, dateISO, hoje = iso(new Date())) {
+  const e = escolhaBebe(state, dateISO, hoje);
+  if (e) return buildSessaoBebe(state, dateISO, e);
+  const log = (state.logs || []).find(l => l.date === dateISO && l.completed);
+  // treino do plano normal feito no dia em que ligou o modo: mostra-se como foi
+  if (log && DAY_META[log.type] && log.type !== 'rest' && !log.type.startsWith('bebe')) {
+    const s = buildSession(log.type, state, cycleInfo(state.profile, dataLocal(dateISO), state).week, dateISO, 0);
+    s.bebe = true;
+    return s;
+  }
+  const sub = dateISO > hoje ? 'Decide-se no dia' : dateISO === hoje ? 'Diz quanto tempo tens e monta-se' : 'Sem treino registado';
+  return { date: dateISO, type: 'rest', title: 'Dia livre', subtitle: sub, tone: 'rest', week: SEMANA_BEBE, blocks: [], notes: [], alternatives: [], bebe: true, livre: true, estMinutes: 0 };
+}
+
+export const FOCO_BEBE = { label: 'Modo recém-nascido', desc: 'Sem dias marcados. Conta a lista da semana: duas de força, duas de cardio, duas de mobilidade.' };
+
 export function estimateMinutes(session) {
   return Math.round(session.blocks.reduce((a, b) => a + blockSeconds(b), 0) / 60);
 }
@@ -609,8 +797,10 @@ export function buildWeek(state, date = new Date()) {
     const pausa = emPausa(state, dateISO);
     // Um treino avulso ocupa um dia de descanso e mais nada: nunca substitui um
     // treino planeado nem entra durante uma pausa marcada.
-    const avulso = !pausa && type === 'rest' ? (state.extras || {})[dateISO] : null;
-    const sess = avulso ? buildExtra(state, dateISO, avulso.tipo, avulso.minutos)
+    const bebe = !pausa && faseBebe(state, dateISO);
+    const avulso = !pausa && !bebe && type === 'rest' ? (state.extras || {})[dateISO] : null;
+    const sess = bebe ? buildDiaBebe(state, dateISO)
+      : avulso ? buildExtra(state, dateISO, avulso.tipo, avulso.minutos)
       : buildSession(pausa ? 'rest' : type, state, week, dateISO, type === 'cardio' && !pausa ? cardioIndex : 0);
     if (type === 'cardio' && !pausa) cardioIndex += 1;
     if (pausa) {
@@ -622,10 +812,13 @@ export function buildWeek(state, date = new Date()) {
     sess.weekday = WEEKDAYS[i];
     sess.weekdayShort = WEEKDAYS_SHORT[i];
     sess.dayIndex = i;
-    sess.movido = trocado[i];
+    sess.movido = trocado[i] && !sess.bebe;
     return sess;
   });
-  return { week, cycle, monday, focus: WEEK_FOCUS[week], sessions };
+  // `bebe`: a semana tem dias do modo recém-nascido. `soBebe`: tem-nos todos.
+  const bebe = sessions.some(x => x.bebe);
+  const soBebe = sessions.every(x => x.bebe || x.pausa);
+  return { week, cycle, monday, focus: soBebe && bebe ? FOCO_BEBE : WEEK_FOCUS[week], sessions, bebe, soBebe: soBebe && bebe };
 }
 
 // ── Treino avulso num dia de descanso ────────────────────────────────────────

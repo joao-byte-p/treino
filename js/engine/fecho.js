@@ -12,7 +12,10 @@ const feito = (state, dateISO) => state.logs.find(l => l.date === dateISO && l.c
 // aumentava a dívida da semana — mas os minutos dele contam para o tempo.
 export function contasDaSemana(state, date = new Date()) {
   const wk = buildWeek(state, date);
-  const planeados = wk.sessions.filter(x => x.type !== 'rest' && !x.extra);
+  // Uma semana com dias do modo recém-nascido não tem treinos planeados: os anéis
+  // dela são os da lista semanal (engine/bebe.js), e para a sequência de semanas
+  // completas conta como uma pausa — nem soma nem quebra.
+  const planeados = wk.bebe ? [] : wk.sessions.filter(x => x.type !== 'rest' && !x.extra);
   return {
     wk,
     planeados: planeados.length,

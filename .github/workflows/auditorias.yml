@@ -38,6 +38,8 @@ jobs:
       - run: node tools/audit12.mjs
       - run: node tools/audit13.mjs
       - run: node tools/audit14.mjs
+      - name: Modo recem-nascido
+        run: node tools/audit15.mjs
       - name: Modulos todos na cache do service worker
         run: node tools/sw.mjs
       - run: node tools/check.mjs

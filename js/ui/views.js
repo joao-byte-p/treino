@@ -8,6 +8,7 @@ import { recomendacaoDiscos } from '../engine/discos.js';
 import { fechoPorVer } from './fecho.js';
 import { esc, ring, dial, tile, exerciseRow, illustration, chip, patternLabel, equipmentLabel, ytUrl, dateLabel, toast, prescription, camposMmss, levaContigo } from './components.js';
 import { materialDaSessao } from '../engine/material.js';
+import { ligarBebe, desligarBebe, faseBebe, contasBebe, ALVOS, MINUTOS_BEBE, SONOS, TIPOS_BEBE, opcoesBebe, resumoBebe, essenciaisFeitos } from '../engine/bebe.js';
 import { hasPose, stepsStrip, frameCount, prefersStill } from './figure.js';
 import { lineChart, barChart, chartHead } from './charts.js';
 import { CONFIG } from '../config.js';
@@ -27,9 +28,159 @@ function nadaHaMuito(state, sessaoHoje) {
   return semanas >= 4 ? semanas : 0;
 }
 
+// ── Modo recém-nascido ───────────────────────────────────────────────────────
+// As duas perguntas que montam o treino do dia. O tempo vem preenchido com o da
+// última vez (muda pouco de dia para dia); o sono pergunta-se sempre, porque é a
+// resposta que tira ou deixa ficar os ritmos fortes.
+function perguntasBebe(state, dateISO, kicker) {
+  const ultima = Object.keys(state.bebe || {}).sort().pop();
+  const min = state.bebe?.[ultima]?.minutos || 15;
+  return `
+  <section class="card card-today card-bebe" data-bebe-perguntas="${dateISO}">
+    <div class="card-kicker">${esc(kicker)}</div>
+    <h2 class="card-title">Que treino cabe ${dateISO === iso(new Date()) ? 'hoje' : 'neste dia'}?</h2>
+    <div class="field"><span>Quanto tempo tens</span>
+      <div class="seg" role="group" aria-label="Quanto tempo tens">${MINUTOS_BEBE.map(m => `<button type="button" class="${m === min ? 'on' : ''}" aria-pressed="${m === min}" data-bebe-min="${m}">${m} min</button>`).join('')}</div></div>
+    <div class="field"><span>Como dormiste</span>
+      <div class="seg" role="group" aria-label="Como dormiste">${SONOS.map(([v, l]) => `<button type="button" aria-pressed="false" data-bebe-sono="${v}">${l}</button>`).join('')}</div></div>
+    <button class="btn btn-primary btn-big" data-bebe-montar disabled>Diz como dormiste</button>
+  </section>`;
+}
+
+// Trocar o tipo do treino já montado, e voltar atrás nas respostas.
+function trocasBebe(state, dateISO, s) {
+  const e = s.pedido;
+  if (!e) return '';
+  const op = opcoesBebe(state, dateISO, e.sono);
+  const outros = op.tipos.filter(t => t !== s.type);
+  return `
+    <div class="bebe-trocas">
+      <div class="card-kicker">Trocar por</div>
+      <div class="actions-row">${outros.map(t => `<button type="button" class="btn btn-ghost" data-bebe-tipo="${t}" data-date="${dateISO}">${esc(TIPOS_BEBE[t].label)}</button>`).join('')}</div>
+      ${op.porque ? `<p class="muted small">${esc(op.porque)}</p>` : ''}
+      <button type="button" class="link" data-bebe-limpar="${dateISO}">Mudar o tempo ou o sono (${e.minutos} min · dormi ${esc(SONOS.find(x => x[0] === e.sono)?.[1].toLowerCase() || '')})</button>
+    </div>`;
+}
+
+function cartaoSessao(s, kicker, extra = '') {
+  const mainBlock = s.blocks.find(b => ['strength', 'hiit', 'circuit', 'cardio', 'mobility'].includes(b.kind));
+  // nas superséries cada par é um bloco: a lista mostra os exercícios de todos
+  const itens = s.bebe ? s.blocks.filter(b => b.kind !== 'warmup' && b.kind !== 'cooldown').flatMap(b => b.items) : (mainBlock ? mainBlock.items : []);
+  const preview = itens.slice(0, 6).map(i => `<li>${esc(i.ex.name)}<span>${esc(prescription(i))}</span></li>`).join('');
+  return `
+      <section class="card card-today tone-${s.tone}">
+        <div class="card-kicker">${esc(kicker)}</div>
+        <h2 class="card-title">${esc(s.title)}</h2>
+        <div class="card-sub">${esc(s.subtitle)}</div>
+        <div class="tiles">
+          ${tile({ icon: 'clock', label: 'Duração', num: `${s.estMinutes}`, unit: 'min' })}
+          ${tile({ icon: 'list', label: itens.length === 1 ? 'Exercício' : 'Exercícios', num: `${itens.length}` })}
+        </div>
+        ${levaContigo(materialDaSessao(s))}
+        <ul class="preview">${preview}</ul>
+        ${s.notes.length ? `<p class="note">${esc(s.notes[0])}</p>` : ''}
+        <button class="btn btn-primary btn-big" data-nav="session" data-date="${s.date}">Começar sessão</button>
+        ${s.alternatives.map((a, i) => `<button class="btn btn-ghost" data-nav="session" data-date="${s.date}" data-alt="${i}">${esc(a.label)}</button>`).join('')}
+        ${extra}
+      </section>`;
+}
+
+function passeiosCard(state, hojeISO, c) {
+  const hoje = state.passeios?.[hojeISO] || 0;
+  return `
+  <section class="card card-passeio">
+    <div class="row-between">
+      <div><div class="card-kicker">Passeios com o bebé</div><h3>${c.passeios} min esta semana</h3></div>
+    </div>
+    <p class="muted">Andar conta como movimento, não como treino. ${hoje ? `Hoje: ${hoje} min.` : 'Regista o de hoje com um toque.'}</p>
+    <div class="actions-row">${[15, 30, 45].map(m => `<button type="button" class="btn btn-ghost" data-passeio="${m}" aria-label="Somar ${m} minutos de passeio a hoje">+${m} min</button>`).join('')}</div>
+    ${hoje ? `<button type="button" class="link" data-passeio-limpar>Apagar o passeio de hoje</button>` : ''}
+  </section>`;
+}
+
+function renderHomeBebe(state, today, fase) {
+  const hojeISO = iso(today);
+  const s = sessionFor(state, today);
+  const log = findLog(hojeISO);
+  const c = contasBebe(state, hojeISO);
+  const p = state.profile;
+  const kneeNotice = state.kneeFlag ? `<div class="notice notice-warn">Joelho em modo cuidado: sem corrida, saltos, agachamentos, afundos nem descidas de degrau. Desliga no Perfil quando descer escadas deixar de doer.</div>` : '';
+  const saida = fase.ate ? `<div class="notice">O plano normal volta na segunda, ${esc(fmtDate(fase.ate))}, numa semana de Adaptação. Até lá continuas sem dias marcados.</div>` : '';
+
+  const ultimo = state.logs.filter(l => l.completed).map(l => l.date).sort().pop();
+  const emPausaHoje = emPausa(state, hojeISO);
+  const diasParado = emPausaHoje || !ultimo ? 0 : Math.floor((new Date(hojeISO) - new Date(ultimo)) / 864e5);
+  const falta = [c.forca < ALVOS.forca ? `${ALVOS.forca - c.forca} de força` : '', c.cardio < ALVOS.cardio ? `${ALVOS.cardio - c.cardio} de cardio` : ''].filter(Boolean).join(' e ');
+  const orientacao = emPausaHoje ? `${emPausaHoje.motivo || 'Pausa'} até ${fmtDate(emPausaHoje.ate)}.`
+    : log?.completed ? (essenciaisFeitos(c) ? 'Hoje está feito, e o essencial da semana também. O que vier a mais é bónus.' : `Hoje está feito. Para o essencial da semana ${falta.startsWith('1 ') ? 'falta' : 'faltam'} ${falta}.`)
+    : diasParado >= 3 ? `Último treino há ${diasParado} dias. Dez minutos contam: uma série de cada exercício chega para manter.`
+    : essenciaisFeitos(c) ? 'O essencial da semana está feito: duas de força e duas de cardio. Hoje é bónus, ou descanso.'
+    : `Sem dias marcados. Para o essencial da semana ${falta.startsWith('1 ') ? 'falta' : 'faltam'} ${falta}.`;
+
+  let main;
+  if (emPausaHoje) {
+    main = `<section class="card card-rest"><div class="card-kicker">Hoje</div><h2 class="card-title">${esc(emPausaHoje.motivo || 'Pausa')}</h2><p class="muted">Fora do plano, sem nada a registar.</p></section>`;
+  } else if (log?.completed) {
+    main = `
+      <section class="card card-done">
+        <div class="card-kicker">Hoje · feito</div>
+        <h2 class="card-title">${esc(log.title || s.title)}</h2>
+        <p class="muted">${esc(log.summary || 'Sessão registada.')}</p>
+        ${log.events?.length ? `<ul class="events">${log.events.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+        <button class="btn btn-ghost" data-nav="session" data-date="${hojeISO}">Repetir ou rever</button>
+        ${log.cardio ? `<button class="link" data-nav="day" data-date="${hojeISO}">Corrigir tempo ou distância</button>` : ''}
+      </section>`;
+  } else if (s.livre) {
+    main = perguntasBebe(state, hojeISO, `Hoje · ${s.weekday}`);
+  } else {
+    const jaCorri = s.blocks.some(b => b.kind === 'cardio') ? `<button class="btn btn-ghost" data-nav="session" data-date="${hojeISO}" data-registar="1">${s.type === 'bebeCorrida' && s.title.startsWith('Corrida') ? 'Já corri' : 'Já fiz'} — só registar</button>` : '';
+    main = cartaoSessao(s, `Hoje · ${s.weekday}`, `${jaCorri}<button class="link" data-nav="day" data-date="${hojeISO}">Ver o treino completo</button>${trocasBebe(state, hojeISO, s)}`);
+  }
+
+  const wk = buildWeek(state, today);
+  const linha = (n, alvo) => (n >= alvo ? (n > alvo ? `feito · +${n - alvo}` : 'feito') : `${alvo - n === 1 ? 'falta' : 'faltam'} ${alvo - n}`);
+  return `
+  <header class="top">
+    <div>
+      <div class="eyebrow">${esc(dateLabel(today))}</div>
+      <h1>Olá, ${esc(p.name)}</h1>
+    </div>
+  </header>
+  ${saida}${kneeNotice}
+  <section class="card card-dials">
+    <div class="dials">
+      ${dial(c.forca / ALVOS.forca, { num: `${c.forca}`, unit: `/${ALVOS.forca}`, label: 'Força', sub: linha(c.forca, ALVOS.forca), tone: 'mint' })}
+      ${dial(c.cardio / ALVOS.cardio, { num: `${c.cardio}`, unit: `/${ALVOS.cardio}`, label: 'Cardio', sub: linha(c.cardio, ALVOS.cardio), tone: 'amber' })}
+      ${dial(c.mob / ALVOS.mob, { num: `${c.mob}`, unit: `/${ALVOS.mob}`, label: 'Mobilidade', sub: linha(c.mob, ALVOS.mob), tone: 'sky' })}
+    </div>
+    <div class="coaching"><div class="card-kicker">Orientação</div><p>${esc(orientacao)}</p></div>
+  </section>
+  <div class="wide2">
+  ${main}
+  <div>
+  ${passeiosCard(state, hojeISO, c)}
+  <section class="card card-week">
+    <div class="row-between">
+      <div><div class="card-kicker">Modo recém-nascido</div><h3>Esta semana</h3></div>
+    </div>
+    <p class="muted">${c.treinos} ${c.treinos === 1 ? 'treino' : 'treinos'} · ${c.minutos} min${c.intensos ? ` · ${c.intensos} ${c.intensos === 1 ? 'intenso' : 'intensos'}` : ''}. Nenhum dia está marcado, por isso nenhum fica em falta.</p>
+    <ol class="weekstrip">
+      ${wk.sessions.map(x => {
+        const l = findLog(x.date);
+        const cls = [x.type === 'rest' ? 'rest' : '', l?.completed ? 'done' : '', x.date === hojeISO ? 'today' : ''].join(' ');
+        return `<li class="${cls}" data-nav="day" data-date="${x.date}" role="button" tabindex="0" aria-label="${esc(x.weekday)}: ${esc(x.title)}"><span class="ws-d">${esc(x.weekdayShort)}</span><span class="ws-i" aria-hidden="true">${esc(DAY_META[x.type].icon)}</span></li>`;
+      }).join('')}
+    </ol>
+  </section>
+  </div>
+  </div>`;
+}
+
 export function renderHome(nav) {
   const state = getState();
   const today = new Date();
+  const fase = faseBebe(state, iso(today));
+  if (fase) return renderHomeBebe(state, today, fase);
   const s = sessionFor(state, today);
   const log = findLog(s.date);
   // As contas dos anéis são as mesmas do ecrã de fecho (engine/fecho.js): se o anel
@@ -101,23 +252,7 @@ export function renderHome(nav) {
         ${log.cardio ? `<button class="link" data-nav="day" data-date="${s.date}">Corrigir tempo ou distância</button>` : ''}
       </section>`;
   } else {
-    const mainBlock = s.blocks.find(b => ['strength', 'hiit', 'circuit', 'cardio', 'mobility'].includes(b.kind));
-    const preview = mainBlock ? mainBlock.items.slice(0, 6).map(i => `<li>${esc(i.ex.name)}<span>${esc(prescription(i))}</span></li>`).join('') : '';
-    main = `
-      <section class="card card-today tone-${s.tone}">
-        <div class="card-kicker">Hoje · ${esc(s.weekday)}</div>
-        <h2 class="card-title">${esc(s.title)}</h2>
-        <div class="card-sub">${esc(s.subtitle)}</div>
-        <div class="tiles">
-          ${tile({ icon: 'clock', label: 'Duração', num: `${s.estMinutes}`, unit: 'min' })}
-          ${tile({ icon: 'list', label: mainBlock && mainBlock.items.length === 1 ? 'Exercício' : 'Exercícios', num: `${mainBlock ? mainBlock.items.length : 0}` })}
-        </div>
-        ${levaContigo(materialDaSessao(s))}
-        <ul class="preview">${preview}</ul>
-        ${s.notes.length ? `<p class="note">${esc(s.notes[0])}</p>` : ''}
-        <button class="btn btn-primary btn-big" data-nav="session" data-date="${s.date}">Começar sessão</button>
-        ${s.alternatives.map((a, i) => `<button class="btn btn-ghost" data-nav="session" data-date="${s.date}" data-alt="${i}">${esc(a.label)}</button>`).join('')}
-      </section>`;
+    main = cartaoSessao(s, `Hoje · ${s.weekday}`);
   }
 
   return `
@@ -164,9 +299,12 @@ export function renderPlan(nav, offsetWeeks = 0) {
   const todayISO = iso(new Date());
   const rows = wk.sessions.map(s => {
     const l = findLog(s.date);
-    const status = s.type === 'rest' ? '' : l?.completed ? 'done' : (s.date < todayISO ? 'missed' : (s.date === todayISO ? 'today' : ''));
+    // no modo recém-nascido um dia passado sem treino não é falta: não estava marcado
+    const status = s.type === 'rest' ? (s.livre && s.date === todayISO ? 'today' : '') : l?.completed ? 'done' : (s.date < todayISO ? (s.bebe ? '' : 'missed') : (s.date === todayISO ? 'today' : ''));
     const mainBlock = s.blocks.find(b => ['strength', 'hiit', 'circuit', 'cardio', 'mobility'].includes(b.kind));
-    const n = mainBlock && s.type !== 'rest' && s.type !== 'cardio' ? `${mainBlock.items.length} ${mainBlock.items.length === 1 ? 'exercício' : 'exercícios'} · ` : '';
+    // nas superséries cada par é um bloco, por isso contam-se os exercícios de todos
+    const quantos = s.bebe ? s.blocks.filter(b => b.kind !== 'warmup' && b.kind !== 'cooldown').reduce((a, b) => a + b.items.length, 0) : (mainBlock ? mainBlock.items.length : 0);
+    const n = quantos && s.type !== 'rest' && s.type !== 'cardio' && !s.blocks.some(b => b.kind === 'cardio') ? `${quantos} ${quantos === 1 ? 'exercício' : 'exercícios'} · ` : '';
     // o círculo diz apenas estado: um número aqui lia-se como aviso
     const mark = status === 'done' ? '<span class="dayrow-status done">✓</span>'
       : status === 'missed' ? '<span class="dayrow-status missed">—</span>'
@@ -184,9 +322,10 @@ export function renderPlan(nav, offsetWeeks = 0) {
 
   const monday = wk.monday;
   const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+  const cb = wk.soBebe ? contasBebe(state, iso(monday)) : null;
   return `
   <header class="top">
-    <div><div class="eyebrow">Plano · ciclo ${wk.cycle}</div><h1 class="tight">Semana ${wk.week} <small class="muted">de 4</small></h1></div>
+    <div>${wk.soBebe ? `<div class="eyebrow">Plano · recém-nascido</div><h1 class="tight">Semana livre</h1>` : `<div class="eyebrow">Plano · ciclo ${wk.cycle}</div><h1 class="tight">Semana ${wk.week} <small class="muted">de 4</small></h1>`}</div>
     <div class="weeknav">
       <button class="iconbtn" data-plan-offset="${offsetWeeks - 1}" aria-label="Semana anterior">‹</button>
       <span class="weeknav-label">${monday.getDate()}–${sunday.getDate()} ${esc(sunday.toLocaleDateString('pt-PT', { month: 'short' }))}</span>
@@ -194,11 +333,11 @@ export function renderPlan(nav, offsetWeeks = 0) {
     </div>
   </header>
   <section class="card focus">
-    <div class="row-between"><h3>${esc(wk.focus.label)}</h3></div>
+    <div class="row-between"><h3>${esc(cb ? resumoBebe(cb) : wk.focus.label)}</h3></div>
     <p class="muted">${esc(wk.focus.desc)}</p>
   </section>
   <ol class="days">${rows}</ol>
-  <p class="foot muted">Objetivo atual: <strong>${esc(GOALS[state.profile.goal].label)}</strong> · ${state.profile.daysPerWeek} dias · ${state.profile.minutes} min${state.profile.minutesForca > state.profile.minutes ? ` (força ${state.profile.minutesForca})` : ''}</p>`;
+  ${wk.soBebe ? `<p class="foot muted">O treino de cada dia monta-se nesse dia, com o tempo e o sono que houver. Cargas e níveis mantêm-se.</p>` : `<p class="foot muted">Objetivo atual: <strong>${esc(GOALS[state.profile.goal].label)}</strong> · ${state.profile.daysPerWeek} dias · ${state.profile.minutes} min${state.profile.minutesForca > state.profile.minutes ? ` (força ${state.profile.minutesForca})` : ''}</p>`}`;
 }
 
 export function renderDay(nav, dateISO, altIndex = null) {
@@ -216,7 +355,8 @@ export function renderDay(nav, dateISO, altIndex = null) {
     <button class="iconbtn" data-nav="back" aria-label="Voltar">‹</button>
     <div><div class="eyebrow">${esc(s.weekday)} · ${esc(fmtDate(dateISO))}</div><h1>${esc(s.title)}</h1></div>
   </header>
-  <p class="lead">${esc(s.subtitle)} · ${s.estMinutes} min · Semana ${s.weekInfo.week}, ${esc(s.weekInfo.focus.label)}</p>
+  <p class="lead">${s.livre ? esc(s.subtitle) : s.bebe ? `${esc(s.subtitle)} · ${s.estMinutes} min · Modo recém-nascido` : `${esc(s.subtitle)} · ${s.estMinutes} min · Semana ${s.weekInfo.week}, ${esc(s.weekInfo.focus.label)}`}</p>
+  ${s.livre && !s.pausa && dateISO <= iso(new Date()) ? perguntasBebe(state, dateISO, fmtDate(dateISO)) : ''}
   ${s.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
   ${log?.completed ? `<div class="notice">Feito. ${esc(log.summary || '')}</div>` : ''}
   ${log?.completed && log.cardio ? corrigirCard(dateISO, log) : ''}
@@ -227,11 +367,12 @@ export function renderDay(nav, dateISO, altIndex = null) {
     ${jaFeito(s, dateISO, log, altIndex)}
     ${s.alternatives.map((a, i) => `<button class="btn btn-ghost" data-nav="day" data-date="${dateISO}" data-alt="${i}">${esc(a.label)}</button>`).join('')}
   </div>` : ''}
-  ${s.type === 'rest' && !s.pausa ? `<div class="actions">
+  ${s.bebe && !s.livre && s.pedido && !log?.completed ? trocasBebe(state, dateISO, s) : ''}
+  ${s.type === 'rest' && !s.pausa && !s.bebe ? `<div class="actions">
     <button class="btn btn-ghost" data-nav="extra" data-date="${dateISO}">Montar um treino para hoje</button>
   </div>` : ''}
   ${s.extra && !log?.completed ? `<button class="link" data-rm-extra="${dateISO}">Afinal não — voltar a descanso</button>` : ''}
-  ${log?.completed ? '' : moverCard(state, dateISO, s)}`;
+  ${log?.completed || s.bebe ? '' : moverCard(state, dateISO, s)}`;
 }
 
 // Corrigir um cardio já registado: um algarismo a mais no tempo estragava o ritmo e
@@ -457,7 +598,7 @@ export function renderProgress(nav) {
     const start = iso(wk.monday); const end = new Date(wk.monday); end.setDate(end.getDate() + 6);
     if (primeiro && iso(end) < primeiro) continue;
     const n = logs.filter(l => l.date >= start && l.date <= iso(end)).length;
-    weeks.push({ n, planned: wk.sessions.filter(s => s.type !== 'rest').length, label: `${String(wk.monday.getDate()).padStart(2, '0')}/${String(wk.monday.getMonth() + 1).padStart(2, '0')}` });
+    weeks.push({ n, planned: wk.bebe ? 0 : wk.sessions.filter(s => s.type !== 'rest').length, label: `${String(wk.monday.getDate()).padStart(2, '0')}/${String(wk.monday.getMonth() + 1).padStart(2, '0')}` });
   }
   const seq = semanasCompletas(state);
   const levels = Object.entries(state.chainLevels).map(([chain, lvl]) => {
@@ -660,6 +801,21 @@ function cicloCard(state) {
   </section>`;
 }
 
+// Modo recém-nascido. O interruptor diz o que está a valer: ligado sem data de
+// saída. Com a saída marcada aparece desligado, e voltar a ligá-lo cancela-a.
+function modoBebeCard(state) {
+  const fase = faseBebe(state, iso(new Date()));
+  const ligado = !!fase && !fase.ate;
+  const texto = !fase ? 'Para semanas sem rotina. Em vez de dias marcados, uma lista semanal (duas de força, duas de cardio, duas de mobilidade) e treinos de 10 a 30 minutos montados na hora, conforme o tempo que tens e como dormiste. Não há faltas, e as cargas mantêm-se em vez de subir.'
+    : fase.ate ? `De saída: o plano normal volta na segunda, ${fmtDate(fase.ate)}, numa semana de Adaptação. Até lá continuas sem dias marcados. Liga outra vez para ficar.`
+    : `Ligado desde ${fmtDate(fase.de)}. O ciclo de quatro semanas fica à espera. Quando desligares, o plano normal volta na segunda seguinte, numa semana de Adaptação.`;
+  return `<section class="card">
+      <h3>Modo recém-nascido</h3>
+      <label class="toggle"><input type="checkbox" data-modo-bebe ${ligado ? 'checked' : ''}><span>Treinar sem dias marcados<small>Sessões curtas, decididas no próprio dia</small></span></label>
+      <p class="muted small">${esc(texto)}</p>
+    </section>`;
+}
+
 // Hora do treino guardada como "HH:MM" para o campo <input type="time">.
 export function icsOpts(p) {
   const [h, m] = String(p.trainTime || '18:00').split(':').map(Number);
@@ -677,6 +833,7 @@ export function renderSettings(nav, onboarding = false) {
   <header class="top"><div><div class="eyebrow">${onboarding ? 'Bem-vindo' : 'Definições'}</div><h1>${onboarding ? 'O teu perfil' : 'Perfil'}</h1></div></header>
   ${onboarding ? `<p class="lead">Confirma o que já sei de ti. Podes mudar tudo depois.</p>` : ''}
   <form class="form" data-settings>
+    ${onboarding ? '' : modoBebeCard(state)}
     <section class="card">
       <h3>Objetivo</h3>
       <div class="opts">${goalOpts}</div>
@@ -783,6 +940,13 @@ export function bindSettings(root, nav, onboarding) {
   }));
   root.querySelectorAll('[data-bool]').forEach(c => c.addEventListener('change', () => setProfile({ [c.dataset.bool]: c.checked })));
   root.querySelectorAll('[data-bool-inv]').forEach(c => c.addEventListener('change', () => setProfile({ [c.dataset.boolInv]: c.checked })));
+  root.querySelector('[data-modo-bebe]')?.addEventListener('change', e => {
+    const ligar = e.target.checked;
+    update(s => { if (ligar) ligarBebe(s); else desligarBebe(s); });
+    const fase = faseBebe(getState(), iso(new Date()));
+    toast(ligar ? 'Modo recém-nascido ligado. Os dias deixam de estar marcados.' : fase?.ate ? `O plano normal volta na segunda, ${fmtDate(fase.ate)}` : 'Modo recém-nascido desligado');
+    nav.rerender();
+  });
   root.querySelector('[data-knee-flag]')?.addEventListener('change', e => update(s => { s.kneeFlag = e.target.checked; }));
   root.querySelectorAll('[data-num]').forEach(i => i.addEventListener('change', () => setProfile({ [i.dataset.num]: Number(i.value) || 0 })));
   // o recuo para 'João' só vale para o nome; a hora do treino tem o seu próprio recuo

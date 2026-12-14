@@ -114,3 +114,17 @@ Regras que evitam os erros mais comuns:
 `.github/workflows/auditorias.yml` corre tudo isto a cada push para `main`. Às segundas
 às 6h corre também `ytcheck.mjs`, porque os vídeos do YouTube desaparecem sem avisar e
 é melhor saber por email do que ao carregar no botão no ginásio.
+
+## Modo recém-nascido (v0.27)
+
+Para semanas sem rotina. Liga-se no Perfil e fica guardado como fases (`fasesBebe: [{ de, ate }]`), não como interruptor, para as semanas passadas continuarem a ser lidas como foram vividas.
+
+- **Sem dias marcados.** Cada dia é um dia livre (tipo `rest`, com `bebe` e `livre`), por isso nunca vira falta. A semana tem uma lista por prioridade: 2 de força, 2 de cardio, 2 de mobilidade (`ALVOS` em `js/engine/bebe.js`).
+- **Duas perguntas montam o treino:** quanto tempo há (10, 15, 20 ou 30 min) e como foi a noite. `proporBebe` escolhe o que falta mais na lista sem repetir a categoria de ontem; a escolha guarda-se já resolvida em `state.bebe[data]`.
+- **Intenso com três travões** (`podeIntenso`): nunca depois de uma noite má, nunca dois dias seguidos, no máximo 3 por semana.
+- **Sessões** em `buildSessaoBebe` (planner.js): força em superséries (`superserie: true`, um bloco por par, alternadas pela sessão guiada), corrida com ritmo ou fácil, HIIT sem impacto, mobilidade. O mínimo de 30 minutos não vale aqui.
+- **Progressão congelada:** níveis e sequências não mexem; a carga só desce (2 kg) quando ele regista esforço máximo.
+- **Sair** vale a partir da segunda seguinte, e o plano normal recomeça na semana 1 (`cycleInfo` trata disso a partir das fases terminadas; o número do ciclo continua).
+- **Passeios** com o bebé contam-se à parte (`state.passeios`): movimento, não treino.
+
+`tools/audit15.mjs` cobre as fases, todas as combinações de sessão, doze semanas de propostas em seis perfis de uso, a ordem das superséries e a progressão congelada. As fontes das regras estão no cabeçalho de `js/engine/bebe.js`.

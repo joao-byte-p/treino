@@ -8,6 +8,7 @@ import { montarFecho } from './ui/fecho.js';
 import { toast, ligarMmss, lerMmss } from './ui/components.js';
 import { mountFigure } from './ui/figure.js';
 import { chainLevels } from './data/exercises.js';
+import { responderBebe, definirTipoBebe, limparBebe, addPasseio, limparPasseio } from './engine/bebe.js';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -136,6 +137,44 @@ function render(scrollTop = true) {
       nav.go('day', { date: data });
     }));
   }
+  // Modo recém-nascido: as duas respostas ficam no ecrã até ele montar o treino;
+  // só aí se guardam, já com o tipo resolvido.
+  view.querySelectorAll('[data-bebe-perguntas]').forEach(card => {
+    const data = card.dataset.bebePerguntas;
+    const montar = card.querySelector('[data-bebe-montar]');
+    const escolhido = attr => card.querySelector(`[${attr}].on`)?.getAttribute(attr) || null;
+    const grupo = attr => card.querySelectorAll(`[${attr}]`).forEach(b => b.addEventListener('click', () => {
+      card.querySelectorAll(`[${attr}]`).forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', String(o === b)); });
+      const pronto = escolhido('data-bebe-min') && escolhido('data-bebe-sono');
+      montar.disabled = !pronto;
+      montar.textContent = pronto ? 'Montar o treino' : 'Diz como dormiste';
+    }));
+    grupo('data-bebe-min'); grupo('data-bebe-sono');
+    montar.addEventListener('click', () => {
+      const min = escolhido('data-bebe-min'), sono = escolhido('data-bebe-sono');
+      if (!min || !sono) return;
+      update(s => { responderBebe(s, data, Number(min), sono); });
+      render(false);
+    });
+  });
+  view.querySelectorAll('[data-bebe-tipo]').forEach(b => b.addEventListener('click', () => {
+    update(s => { definirTipoBebe(s, b.dataset.date, b.dataset.bebeTipo); });
+    render(false);
+  }));
+  view.querySelectorAll('[data-bebe-limpar]').forEach(b => b.addEventListener('click', () => {
+    update(s => { limparBebe(s, b.dataset.bebeLimpar); });
+    render(false);
+  }));
+  const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  view.querySelectorAll('[data-passeio]').forEach(b => b.addEventListener('click', () => {
+    update(s => { addPasseio(s, hojeISO(), Number(b.dataset.passeio)); });
+    toast(`+${b.dataset.passeio} min de passeio`);
+    render(false);
+  }));
+  view.querySelector('[data-passeio-limpar]')?.addEventListener('click', () => {
+    update(s => { limparPasseio(s, hojeISO()); });
+    render(false);
+  });
   view.querySelector('[data-discos-adiar]')?.addEventListener('click', () => {
     const d = new Date(); d.setDate(d.getDate() + 60);
     update(s => { s.profile.discosAdiadoAte = d.toISOString().slice(0, 10); });

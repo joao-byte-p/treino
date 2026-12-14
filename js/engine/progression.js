@@ -34,6 +34,18 @@ export function applyProgression(state, session, results) {
     if (!r) continue;
     if (r.kg != null && ex.load) state.loads[ex.id] = r.kg;
 
+    // Modo recém-nascido: manter, não progredir. Níveis e sequências ficam onde
+    // estão. A única coisa que mexe é a carga, para baixo, quando ele diz que não
+    // fazia mais nenhuma: a dormir mal, o peso de há um mês pode já não ser o de hoje.
+    // Fica antes do "já contado" de propósito: guardar outra vez dá o mesmo resultado.
+    if (session.bebe) {
+      if (r.rpe === 10 && ex.load && (state.loads[ex.id] || 0) > 2) {
+        state.loads[ex.id] -= 2;
+        events.push({ type: 'menos', ex: ex.name, kg: state.loads[ex.id] });
+      }
+      continue;
+    }
+
     const chain = ex.chain;
     if (state.chainLastDate[chain] === session.date) continue; // este dia já foi contado
     state.chainLastDate[chain] = session.date;
